@@ -8,6 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
 function fixture() {
     const context = vm.createContext({
         assert, AbortController, Event: class {},
+        getComputedStyle: node => node.computedStyle || { display: 'block', visibility: 'visible' },
         console: { log() {}, warn() {}, groupCollapsed() {}, groupEnd() {} },
         window: { addEventListener() {} },
         document: { getElementById() { return null; }, querySelector() { return null; } },
@@ -21,7 +22,12 @@ function fixture() {
         stGetCtx = () => currentChat;
         var input = { value: 'Original', dispatchEvent() {}, focus() {} };
         var ui = { loading: false, toast: false, entries: [], multi: [], errors: [], loadingCount: 0 };
-        document.getElementById = id => id === 'send_textarea' ? input : null;
+        var sent = [];
+        var sendButton = {
+            disabled: false, getAttribute() { return null; }, getClientRects() { return [{}]; },
+            click() { sent.push(input.value); input.value = ''; },
+        };
+        document.getElementById = id => id === 'send_textarea' ? input : id === 'send_but' ? sendButton : null;
         showLoading = () => { ui.loading = true; ui.loadingCount++; };
         hideLoading = () => { ui.loading = false; };
         showQuickToast = () => { ui.toast = true; };
@@ -209,4 +215,124 @@ scenario('none genre, saved instructions and normal translation remain intact', 
     await quickGenerate();
     assert.equal(prompts.length,2); assert(prompts[1].includes('Saved instruction'));
     assert(!/Genre:|Keep the genre/.test(prompts[1])); assert.equal(input.value,'Original\nanswer');
+`);
+
+scenario('quick auto-send defaults off and does not send after upgrading', String.raw`
+    assert.equal(getSettings().quickAutoSend, false);
+    getSettings().quickMode = true;
+    await quickGenerate();
+    assert.equal(sent.length, 0);
+    assert.equal(input.value, 'Original\nAI answer');
+`);
+
+function autoSendScenario(name, code) {
+    scenario(name, `getSettings().quickMode = true; getSettings().quickAutoSend = true; ${code}`);
+}
+
+for (const value of ['Original', '', '   ']) {
+    autoSendScenario('quick auto-send clicks once with completed draft: ' + JSON.stringify(value), String.raw`
+        input.value = ${JSON.stringify(value)};
+        await quickGenerate();
+        assert.equal(sent.length, 1);
+        assert.equal(sent[0], ${JSON.stringify(value ? value + '\nAI answer' : 'AI answer')});
+        assert.equal(input.value, '');
+        assert.equal(ui.errors.length, 0);
+    `);
+}
+
+autoSendScenario('edited input shows result and manual insertion never auto-sends', String.raw`
+    const job = deferred(); stGenerateRaw = () => job.promise;
+    const pending = quickGenerate(); input.value = 'Edited';
+    job.resolve('answer'); await pending;
+    assert.equal(sent.length, 0); assert.equal(input.value, 'Edited');
+    assert.equal(ui.entries.length, 1);
+    insertDraftToInput('answer', ui.entries[0]);
+    assert.equal(sent.length, 0); assert.equal(input.value, 'Edited\nanswer');
+`);
+
+for (const action of ['cancelGeneration()', "currentChat.chatId = 'B'", 'getSettings().quickMode = false', 'getSettings().quickAutoSend = false']) {
+    autoSendScenario('pending auto-send is blocked by ' + action, String.raw`
+        const job = deferred(); stGenerateRaw = () => job.promise;
+        const pending = quickGenerate(); ${action};
+        job.resolve('answer'); await pending;
+        assert.equal(sent.length, 0);
+    `);
+}
+
+scenario('enabling auto-send during generation applies only to the next request', String.raw`
+    getSettings().quickMode = true;
+    const job = deferred(); stGenerateRaw = () => job.promise;
+    const pending = quickGenerate(); getSettings().quickAutoSend = true;
+    job.resolve('answer'); await pending;
+    assert.equal(sent.length, 0);
+`);
+
+autoSendScenario('normal popup generation never auto-sends', String.raw`
+    await runGenerate(...args);
+    assert.equal(ui.entries.length, 1);
+    insertDraftToInput(ui.entries[0].result, ui.entries[0]);
+    assert.equal(sent.length, 0);
+`);
+
+for (const value of ['', '   ']) {
+    autoSendScenario('empty generated text never sends the existing input: ' + JSON.stringify(value), String.raw`
+        stGenerateRaw = async () => ${JSON.stringify(value)};
+        await quickGenerate(); assert.equal(sent.length, 0);
+    `);
+}
+
+for (const setup of [
+    'sendButton = null',
+    'sendButton.disabled = true',
+    "sendButton.getAttribute = name => name === 'aria-disabled' ? 'true' : null",
+    'sendButton.getClientRects = () => []',
+    "sendButton.computedStyle = { display: 'none', visibility: 'visible' }",
+    "sendButton.computedStyle = { display: 'block', visibility: 'hidden' }",
+]) {
+    autoSendScenario('unavailable send button preserves the draft: ' + setup, String.raw`
+        ${setup}; await quickGenerate();
+        assert.equal(sent.length, 0); assert.equal(input.value, 'Original\nAI answer');
+        assert.equal(ui.errors.length, 0);
+    `);
+}
+
+for (const change of ["input.value = 'Changed by another extension'", "currentChat.chatId = 'B'", 'cancelGeneration()']) {
+    autoSendScenario('input event cannot send stale text after ' + change, String.raw`
+        input.dispatchEvent = () => { ${change}; };
+        await quickGenerate(); assert.equal(sent.length, 0);
+    `);
+}
+
+autoSendScenario('superseded quick request cannot send; only the current request sends once', String.raw`
+    const first = deferred(), second = deferred(); let calls = 0;
+    stGenerateRaw = () => ++calls === 1 ? first.promise : second.promise;
+    const old = quickGenerate(), current = quickGenerate();
+    first.resolve('old'); await old; assert.equal(sent.length, 0);
+    second.resolve('new'); await current;
+    assert.equal(sent.length, 1); assert.equal(sent[0], 'Original\nnew');
+`);
+
+autoSendScenario('generation error never sends original input', String.raw`
+    stGenerateRaw = async () => { throw Error('network error'); };
+    await quickGenerate();
+    assert.equal(sent.length, 0); assert.equal(input.value, 'Original');
+    assert.equal(ui.errors.length, 1);
+`);
+
+scenario('auto-send control disables and visually clears with quick mode off, restoring preference on enable', String.raw`
+    const toggle = {}, hint = {}; let dimmed;
+    document.getElementById = id => ({
+        'dp-panel-autosend': toggle,
+        'dp-panel-autosend-hint': hint,
+        'dp-panel-autosend-row': {classList: {toggle(name, value) {dimmed = value;}}},
+    })[id] || null;
+    getSettings().quickAutoSend = true;
+    syncQuickAutoSendToggle();
+    assert.equal(toggle.disabled, true); assert.equal(toggle.checked, false); assert.equal(dimmed, true);
+    assert.match(hint.textContent, /퀵 모드를 켜야/);
+    getSettings().quickMode = true;
+    syncQuickAutoSendToggle();
+    assert.equal(toggle.disabled, false); assert.equal(toggle.checked, true); assert.equal(dimmed, false);
+    getSettings().quickAutoSend = false;
+    syncQuickAutoSendToggle(); assert.equal(toggle.checked, false);
 `);

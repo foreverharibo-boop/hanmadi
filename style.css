@@ -1173,6 +1173,12 @@
     transform: translateX(18px);
     background: #fff;
 }
+.dp-toggle input:disabled + .dp-toggle-slider {
+    cursor: not-allowed;
+}
+#dp-panel-autosend-row.dp-option-disabled {
+    opacity: 0.5;
+}
 
 /* ── 입력창에서 가져오기 버튼 (라벨 옆 인라인) ── */
 .dp-import-inline-btn {

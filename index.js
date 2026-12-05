@@ -45,7 +45,7 @@ function getSettings() {
         outputLang: "ko", presets: [], translateMaxTokens: 1000, person: "1st", person3rdName: "",
         lengthMode: "normal", autoTranslateInst: false, defaultEmotions: [], tense: "present", lastPresetId: null,
         profileId: "", profileName: "", multiCount: 1, lastInstruction: "",
-        bgMessageCount: 8, autoSaveInstruction: true,
+        bgMessageCount: 8, autoSaveInstruction: true, quickMode: false, quickAutoSend: false,
     };
     // ★ 확장 이름이 "해줘" → "한마디"로 바뀌면서, 예전 설정(프리셋 등)을 한 번만 그대로 옮겨옴
     if (!stSettings[EXT] && stSettings[OLD_EXT]) {
@@ -85,6 +85,7 @@ function getSettings() {
     if (typeof s.autoSaveInstruction !== "boolean") s.autoSaveInstruction = true;
     if (s.lastUserMessage == null) s.lastUserMessage = "";
     if (s.quickMode !== true) s.quickMode = false;
+    if (s.quickAutoSend !== true) s.quickAutoSend = false;
     if (s.penIcon == null) s.penIcon = "fa-pen-nib";
     if (s.penColor == null) s.penColor = "rainbow";
     if (s.settingsIcon == null) s.settingsIcon = "fa-palette";
@@ -1980,6 +1981,8 @@ function triggerGenerate() {
 
 async function quickGenerate() {
     const s = getSettings();
+    // 실행 이후 옵션을 켜도 이미 생성 중이던 글을 갑자기 보내지 않는다.
+    const autoSend = s.quickMode && s.quickAutoSend;
     const sendTa = document.getElementById("send_textarea");
     const um = sendTa?.value?.trim() || "";
     const inst = s.autoSaveInstruction ? (s.lastInstruction || "") : "";
@@ -2005,7 +2008,10 @@ async function quickGenerate() {
             pushHistory(entry);
             showResult(entry);
         } else {
-            insertDraftToInput(result, entry);
+            const expectedInput = um ? `${um}\n${result}` : (operation.inputSnapshot ? `${operation.inputSnapshot}\n${result}` : result);
+            if (insertDraftToInput(result, entry) && autoSend && result.trim()) {
+                sendQuickDraft(operation, expectedInput);
+            }
         }
     } catch (e) {
         if (!isGenerationCurrent(operation) || e.name === "AbortError") return;
@@ -2014,6 +2020,21 @@ async function quickGenerate() {
     } finally {
         finishGeneration(operation);
     }
+}
+
+function sendQuickDraft(operation, expectedInput) {
+    const s = getSettings();
+    const input = document.getElementById("send_textarea");
+    const button = document.getElementById("send_but");
+    // input 이벤트를 처리하는 다른 확장이 글/채팅을 바꿨다면 전송하지 않는다.
+    if (!isGenerationCurrent(operation) || !s.quickMode || !s.quickAutoSend
+        || !input || input.value !== expectedInput || !input.value.trim()) return;
+    if (!button || button.disabled || button.getAttribute("aria-disabled") === "true"
+        || !button.getClientRects().length) return;
+    const style = getComputedStyle(button);
+    if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") return;
+    // 직접 메시지를 저장하지 않고 사용자가 누르는 ST 전송 버튼과 같은 경로를 탄다.
+    button.click();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2042,6 +2063,17 @@ function buildPanelHtml() {
                         <span class="dp-toggle-slider"></span>
                     </label>
                     <span class="dp-hint" style="margin-left:8px;"><i class="fa-solid fa-pen-nib"></i> 바로 생성, 설정은 <i class="fa-solid fa-palette"></i> 버튼으로</span>
+                </div>
+            </div>
+
+            <div class="dp-row" id="dp-panel-autosend-row">
+                <label class="dp-label" for="dp-panel-autosend">퀵 모드 대필 후 자동 전송</label>
+                <div class="dp-genre-row">
+                    <label class="dp-toggle" title="퀵 모드 대필 결과를 입력창에 넣고 바로 전송">
+                        <input type="checkbox" id="dp-panel-autosend" aria-describedby="dp-panel-autosend-hint" ${s.quickMode ? "" : "disabled"}>
+                        <span class="dp-toggle-slider"></span>
+                    </label>
+                    <span class="dp-hint" id="dp-panel-autosend-hint" style="margin-left:8px;"></span>
                 </div>
             </div>
 
@@ -2172,6 +2204,20 @@ async function populateProfileSelect(preserveCurrent = true) {
     }
 }
 
+function syncQuickAutoSendToggle() {
+    const s = getSettings();
+    const toggle = document.getElementById("dp-panel-autosend");
+    if (toggle) {
+        toggle.disabled = !s.quickMode;
+        toggle.checked = s.quickMode && s.quickAutoSend;
+    }
+    document.getElementById("dp-panel-autosend-row")?.classList.toggle("dp-option-disabled", !s.quickMode);
+    const hint = document.getElementById("dp-panel-autosend-hint");
+    if (hint) hint.textContent = s.quickMode
+        ? "켜면 대필 완료 후 바로 전송해. 끄면 입력창에만 넣어."
+        : "퀵 모드를 켜야 설정할 수 있어. 지금은 자동 전송하지 않아.";
+}
+
 function injectPanel() {
     if (panelDone) return;
     const target = document.getElementById("extensions_settings");
@@ -2187,9 +2233,21 @@ function injectPanel() {
         qmToggle.addEventListener("change", () => {
             s.quickMode = qmToggle.checked;
             saveSettings();
+            syncQuickAutoSendToggle();
             updateWandMode();
         });
     }
+    syncQuickAutoSendToggle();
+    const autoSendToggle = document.getElementById("dp-panel-autosend");
+    autoSendToggle?.addEventListener("change", () => {
+        const s = getSettings();
+        if (s.quickMode) {
+            s.quickAutoSend = autoSendToggle.checked;
+            saveSettings();
+        }
+        syncQuickAutoSendToggle();
+        updateWandMode();
+    });
 
     // 대필 전용 요청에 직접 넣을 최근 메시지 수
     const bgCountInput = document.getElementById("dp-panel-bgcount");
@@ -2263,7 +2321,7 @@ function updateWandMode() {
     if (!wand) return;
     let settingsBtn = document.getElementById("dp-wand-settings");
     if (s.quickMode) {
-        wand.title = "한마디 — 바로 대필";
+        wand.title = s.quickAutoSend ? "한마디 — 바로 대필 후 자동 전송" : "한마디 — 바로 대필";
         if (!settingsBtn) {
             settingsBtn = document.createElement("div");
             settingsBtn.id = "dp-wand-settings";
