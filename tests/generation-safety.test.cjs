@@ -8,6 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
 function fixture() {
     const context = vm.createContext({
         assert, AbortController, Event: class {},
+        setTimeout: callback => queueMicrotask(callback),
         getComputedStyle: node => node.computedStyle || { display: 'block', visibility: 'visible' },
         console: { log() {}, warn() {}, groupCollapsed() {}, groupEnd() {} },
         window: { addEventListener() {} },
@@ -16,11 +17,16 @@ function fixture() {
     });
     const run = code => vm.runInContext(code, context);
     run(source);
-    run(`
+    run(String.raw`
         stSettings = {};
         var currentChat = { chatId: 'A', characterId: 1, name1: 'User', name2: 'Char', chat: [] };
         stGetCtx = () => currentChat;
         var input = { value: 'Original', dispatchEvent() {}, focus() {} };
+        var inputValue = input.value;
+        Object.defineProperty(input, 'value', {
+            get() { return inputValue; },
+            set(value) { inputValue = String(value).replace(/\r\n?/g, '\n'); },
+        });
         var ui = { loading: false, toast: false, entries: [], multi: [], errors: [], loadingCount: 0 };
         var sent = [];
         var sendButton = {
@@ -285,13 +291,22 @@ for (const setup of [
     'sendButton = null',
     'sendButton.disabled = true',
     "sendButton.getAttribute = name => name === 'aria-disabled' ? 'true' : null",
+]) {
+    autoSendScenario('unavailable send button preserves the draft with an explanation: ' + setup, String.raw`
+        ${setup}; await quickGenerate();
+        assert.equal(sent.length, 0); assert.equal(input.value, 'Original\nAI answer');
+        assert.equal(ui.errors.length, 1);
+    `);
+}
+
+for (const setup of [
     'sendButton.getClientRects = () => []',
     "sendButton.computedStyle = { display: 'none', visibility: 'visible' }",
     "sendButton.computedStyle = { display: 'block', visibility: 'hidden' }",
 ]) {
-    autoSendScenario('unavailable send button preserves the draft: ' + setup, String.raw`
+    autoSendScenario('theme-hidden button still sends exactly once: ' + setup, String.raw`
         ${setup}; await quickGenerate();
-        assert.equal(sent.length, 0); assert.equal(input.value, 'Original\nAI answer');
+        assert.equal(sent.length, 1); assert.equal(sent[0], 'Original\nAI answer');
         assert.equal(ui.errors.length, 0);
     `);
 }
@@ -335,4 +350,52 @@ scenario('auto-send control disables and visually clears with quick mode off, re
     assert.equal(toggle.disabled, false); assert.equal(toggle.checked, true); assert.equal(dimmed, false);
     getSettings().quickAutoSend = false;
     syncQuickAutoSendToggle(); assert.equal(toggle.checked, false);
+`);
+
+autoSendScenario('textarea newline normalization does not block a multiline result', String.raw`
+    stGenerateRaw = async () => 'first\r\nsecond\rthird';
+    await quickGenerate();
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0], 'Original\nfirst\nsecond\nthird');
+`);
+
+autoSendScenario('brief ST generation lock clears before the single click', String.raw`
+    let checks = 0; stIsGenerating = () => ++checks < 4;
+    await quickGenerate();
+    assert.equal(checks, 4); assert.equal(sent.length, 1);
+`);
+
+autoSendScenario('persistent ST generation lock times out without clicking or clearing the draft', String.raw`
+    stIsGenerating = () => true;
+    await quickGenerate();
+    assert.equal(sent.length, 0); assert.equal(input.value, 'Original\nAI answer');
+    assert.match(ui.errors[0], /다른 작업/);
+`);
+
+autoSendScenario('disconnected current chat is explained without sending', String.raw`
+    currentChat.onlineStatus = 'no_connection';
+    await quickGenerate(); assert.equal(sent.length, 0);
+    assert.match(ui.errors[0], /API 연결/);
+`);
+
+for (const action of ['cancelGeneration()', "currentChat.chatId = 'B'", "input.value = 'New typing'", 'getSettings().quickMode = false', 'getSettings().quickAutoSend = false']) {
+    autoSendScenario('waiting for readiness rechecks ' + action, String.raw`
+        let checks = 0;
+        stIsGenerating = () => { if (++checks === 1) { ${action}; return true; } return false; };
+        await quickGenerate(); assert.equal(sent.length, 0);
+    `);
+}
+
+for (const state of ['generating', 'swiping']) {
+    autoSendScenario('ST body state blocks sending: ' + state, String.raw`
+        document.body = { dataset: { ${state}: 'true' } };
+        await quickGenerate(); assert.equal(sent.length, 0); assert.equal(ui.errors.length, 1);
+    `);
+}
+
+autoSendScenario('running chat-input command prevents sending', String.raw`
+    const lookup = document.getElementById;
+    document.getElementById = id => id === 'form_sheld'
+        ? { classList: { contains: name => name === 'isExecutingCommandsFromChatInput' } } : lookup(id);
+    await quickGenerate(); assert.equal(sent.length, 0); assert.equal(ui.errors.length, 1);
 `);

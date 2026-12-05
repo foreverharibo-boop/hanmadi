@@ -26,6 +26,7 @@ function renderIconHtml(iconKey, colorKey) {
 }
 
 let stGenerateRaw = null;
+let stIsGenerating = null;
 let stConnectionRequest = null;
 let stSave      = null;
 let stGetCtx    = null;
@@ -2008,9 +2009,10 @@ async function quickGenerate() {
             pushHistory(entry);
             showResult(entry);
         } else {
-            const expectedInput = um ? `${um}\n${result}` : (operation.inputSnapshot ? `${operation.inputSnapshot}\n${result}` : result);
+            // textarea.value는 CRLF/CR을 LF로 정규화한다. 줄바꿈 차이를 사용자 편집으로 오인하지 않는다.
+            const expectedInput = (um ? `${um}\n${result}` : (operation.inputSnapshot ? `${operation.inputSnapshot}\n${result}` : result)).replace(/\r\n?/g, "\n");
             if (insertDraftToInput(result, entry) && autoSend && result.trim()) {
-                sendQuickDraft(operation, expectedInput);
+                await sendQuickDraft(operation, expectedInput);
             }
         }
     } catch (e) {
@@ -2022,19 +2024,46 @@ async function quickGenerate() {
     }
 }
 
-function sendQuickDraft(operation, expectedInput) {
-    const s = getSettings();
-    const input = document.getElementById("send_textarea");
-    const button = document.getElementById("send_but");
-    // input 이벤트를 처리하는 다른 확장이 글/채팅을 바꿨다면 전송하지 않는다.
-    if (!isGenerationCurrent(operation) || !s.quickMode || !s.quickAutoSend
-        || !input || input.value !== expectedInput || !input.value.trim()) return;
-    if (!button || button.disabled || button.getAttribute("aria-disabled") === "true"
-        || !button.getClientRects().length) return;
-    const style = getComputedStyle(button);
-    if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") return;
-    // 직접 메시지를 저장하지 않고 사용자가 누르는 ST 전송 버튼과 같은 경로를 탄다.
-    button.click();
+function notifyQuickSendSkipped(reason) {
+    const message = `${reason} 대필 결과는 입력창에서 확인해 주세요.`;
+    console.warn("[한마디] 자동 전송 보류:", reason);
+    if (typeof window.toastr?.warning === "function") window.toastr.warning(message, "한마디 자동 전송");
+    else showError(message);
+}
+
+async function sendQuickDraft(operation, expectedInput) {
+    // 입력 이벤트/포커스 처리가 끝난 뒤 실제 ST 상태를 확인한다. 클릭은 한 번만 실행한다.
+    for (let attempt = 0; attempt <= 20; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, attempt === 0 ? 0 : 100));
+        const s = getSettings();
+        const input = document.getElementById("send_textarea");
+        if (!isGenerationCurrent(operation) || !s.quickMode || !s.quickAutoSend) return;
+        if (!input || input.value !== expectedInput || !input.value.trim()) {
+            notifyQuickSendSkipped("입력창 내용이 변경되어 자동 전송하지 않았습니다.");
+            return;
+        }
+        const button = document.getElementById("send_but");
+        const busy = stIsGenerating?.()
+            || document.body?.dataset.generating === "true"
+            || document.body?.dataset.swiping === "true"
+            || document.getElementById("form_sheld")?.classList.contains("isExecutingCommandsFromChatInput");
+        if (busy || button?.disabled || button?.getAttribute("aria-disabled") === "true") {
+            if (attempt < 20) continue;
+            notifyQuickSendSkipped("SillyTavern이 다른 작업 중이거나 전송 버튼이 비활성화되어 자동 전송하지 못했습니다.");
+            return;
+        }
+        if (getCtx().onlineStatus === "no_connection") {
+            notifyQuickSendSkipped("현재 채팅의 API 연결이 끊겨 자동 전송하지 못했습니다.");
+            return;
+        }
+        if (!button) {
+            notifyQuickSendSkipped("SillyTavern 전송 버튼을 찾을 수 없습니다.");
+            return;
+        }
+        // 테마/앱에서 버튼을 숨겨도 전송할 수 있다. ST 전송 처리와 확장 클릭 핸들러를 그대로 거친다.
+        button.click();
+        return;
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2355,6 +2384,7 @@ jQuery(async () => {
     try {
         const m = await import("../../../../script.js");
         stGenerateRaw = m.generateRaw ?? null;
+        stIsGenerating = m.isGenerating ?? null;
         stSave     = m.saveSettingsDebounced ?? null;
         stGetCtx   = m.getContext ?? null;
     } catch (e) { console.warn("[한마디] script.js import 실패:", e.message); }
