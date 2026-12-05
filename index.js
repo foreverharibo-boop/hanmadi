@@ -422,7 +422,7 @@ function showPromptViewer(openEvent) {
         : "";
     const body = lastBuiltPrompt
         ? lastBuiltPrompt.text
-        : "아직 생성된 프롬프트가 없습니다.\n대필을 한 번 실행하면 여기서 주입된 프롬프트 전문을 볼 수 있어요.";
+        : "아직 생성된 프롬프트가 없습니다.\n대필을 한 번 실행하면 여기서 주입된 프롬프트 전문을 확인하실 수 있습니다.";
     el.innerHTML = `
     <div class="dp-pv-modal">
         <div class="dp-pv-header">
@@ -907,7 +907,7 @@ function showResult(entry, onBack) {
             <span class="dp-tag dp-tag-count">${result.trim().length}자</span>
         </div>
         ${instruction?.trim() ? `<div class="dp-inst-preview">💬 지시: ${esc(instruction.trim())}</div>` : ""}
-        ${entry.inputChanged ? '<div class="dp-inst-preview">입력창 내용이 바뀌어 결과를 따로 표시했어요. 현재 입력을 확인한 뒤 삽입해 주세요.</div>' : ""}
+        ${entry.inputChanged ? '<div class="dp-inst-preview">입력창 내용이 변경되어 결과를 별도로 표시했습니다. 현재 입력을 확인한 뒤 삽입해 주세요.</div>' : ""}
         ${hasUM ? `<div class="dp-usermsg-section">
             <div class="dp-usermsg-label">📝 내가 쓴 부분</div>
             <div class="dp-usermsg-text">${esc(userMessage.trim())}</div>
@@ -1504,7 +1504,7 @@ function showSettingsPopup() {
         <div class="dp-settings-row">
             <div class="dp-autotrans-row">
                 <label class="dp-settings-label" for="dp-sp-autotrans">지시사항 자동 번역</label>
-                <span class="dp-settings-hint">한국어로 입력해도 AI한테는 영어로 전달</span>
+                <span class="dp-settings-hint">한국어로 입력하신 지시사항을 AI에게 영어로 전달합니다.</span>
                 <button type="button" id="dp-sp-autotrans" class="dp-toggle-btn${s.autoTranslateInst ? " active" : ""}" role="switch" aria-checked="${s.autoTranslateInst ? "true" : "false"}">
                     <span class="dp-toggle-thumb"></span>
                 </button>
@@ -1512,11 +1512,11 @@ function showSettingsPopup() {
         </div>
 
         <div class="dp-settings-row">
-            <label class="dp-settings-label">유저 메시지 <span class="dp-settings-hint">(이미 쓴 부분 — AI가 이 뒤부터 이어씀)</span>
+            <label class="dp-settings-label">유저 메시지 <span class="dp-settings-hint">(작성하신 내용 뒤부터 AI가 이어서 작성합니다.)</span>
                 <button id="dp-sp-import-go" class="dp-import-inline-btn" type="button">가져오기</button>
             </label>
             <textarea id="dp-sp-usermsg" class="dp-textarea" rows="3"
-                placeholder="여기에 내가 이미 쓴 부분을 넣으면, AI가 뒷부분을 이어서 대필해요"></textarea>
+                placeholder="이미 작성하신 내용을 입력하시면 AI가 뒷부분을 이어서 대필합니다."></textarea>
         </div>
 
         <div class="dp-settings-row">
@@ -1552,7 +1552,7 @@ function showSettingsPopup() {
         </div>
 
         <div class="dp-settings-row">
-            <label class="dp-settings-label">생성 개수 <span class="dp-settings-hint">(3개면 병렬로 뽑아서 고를 수 있음)</span></label>
+            <label class="dp-settings-label">생성 개수 <span class="dp-settings-hint">(3개 선택 시 동시에 생성된 결과 중 하나를 고르실 수 있습니다.)</span></label>
             <div class="dp-mode-group" id="dp-sp-multi-group">
                 <button class="dp-person-btn${s.multiCount !== 3 ? " active" : ""}" data-count="1">1개</button>
                 <button class="dp-person-btn${s.multiCount === 3 ? " active" : ""}" data-count="3">3개</button>
@@ -2058,18 +2058,18 @@ function buildPanelHtml() {
             <div class="dp-row">
                 <label class="dp-label">퀵 모드</label>
                 <div class="dp-genre-row">
-                    <label class="dp-toggle" title="켜면 버튼 한 번으로 바로 대필 생성">
+                    <label class="dp-toggle" title="켜시면 버튼 한 번으로 바로 대필을 생성합니다.">
                         <input type="checkbox" id="dp-panel-quickmode">
                         <span class="dp-toggle-slider"></span>
                     </label>
-                    <span class="dp-hint" style="margin-left:8px;"><i class="fa-solid fa-pen-nib"></i> 바로 생성, 설정은 <i class="fa-solid fa-palette"></i> 버튼으로</span>
+                    <span class="dp-hint" style="margin-left:8px;"><i class="fa-solid fa-pen-nib"></i> 버튼으로 바로 생성합니다. 설정은 <i class="fa-solid fa-palette"></i> 버튼을 눌러 주세요.</span>
                 </div>
             </div>
 
             <div class="dp-row" id="dp-panel-autosend-row">
                 <label class="dp-label" for="dp-panel-autosend">퀵 모드 대필 후 자동 전송</label>
                 <div class="dp-genre-row">
-                    <label class="dp-toggle" title="퀵 모드 대필 결과를 입력창에 넣고 바로 전송">
+                    <label class="dp-toggle" title="퀵 모드 대필 결과를 입력창에 넣고 바로 전송합니다.">
                         <input type="checkbox" id="dp-panel-autosend" aria-describedby="dp-panel-autosend-hint" ${s.quickMode ? "" : "disabled"}>
                         <span class="dp-toggle-slider"></span>
                     </label>
@@ -2083,7 +2083,7 @@ function buildPanelHtml() {
                     <input id="dp-panel-bgcount" type="number" class="dp-input dp-bg-count-input" min="1" max="100" step="1" value="${s.bgMessageCount}">
                     <span>개</span>
                 </div>
-                <div class="dp-hint" style="margin-top:4px;">한마디는 항상 캐릭터 설명 + 페르소나 + 지정한 최근 메시지만 전송해. 전체 히스토리·로어북·시스템 프롬프트·프리셋 지침은 보내지 않아.</div>
+                <div class="dp-hint" style="margin-top:4px;">한마디는 항상 캐릭터 설명 + 페르소나 + 지정하신 최근 메시지만 전송합니다. 전체 히스토리·로어북·시스템 프롬프트·프리셋 지침은 전송하지 않습니다.</div>
             </div>
 
             <div class="dp-row">
@@ -2156,7 +2156,7 @@ function buildPanelHtml() {
                         <i class="fa-solid fa-rotate"></i>
                     </button>
                 </div>
-                <span class="dp-hint">선택한 프로필로 대필 요청만 독립 실행돼. 현재 연결 프로필·프리셋과 화면 상태는 바뀌지 않아.</span>
+                <span class="dp-hint">선택하신 프로필로 대필 요청만 독립적으로 실행합니다. 현재 연결 프로필·프리셋과 화면 상태는 변경되지 않습니다.</span>
             </div>
 
         </div>
@@ -2214,8 +2214,8 @@ function syncQuickAutoSendToggle() {
     document.getElementById("dp-panel-autosend-row")?.classList.toggle("dp-option-disabled", !s.quickMode);
     const hint = document.getElementById("dp-panel-autosend-hint");
     if (hint) hint.textContent = s.quickMode
-        ? "켜면 대필 완료 후 바로 전송해. 끄면 입력창에만 넣어."
-        : "퀵 모드를 켜야 설정할 수 있어. 지금은 자동 전송하지 않아.";
+        ? "켜시면 대필 완료 후 바로 전송합니다. 끄시면 입력창에만 삽입합니다."
+        : "퀵 모드를 켜야 설정할 수 있습니다. 현재는 자동 전송하지 않습니다.";
 }
 
 function injectPanel() {
