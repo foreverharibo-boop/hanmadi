@@ -297,9 +297,6 @@ async function translateInstruction(text, operation) {
     }
 }
 
-// 마지막으로 조립된 프롬프트 (패널의 "주입 프롬프트 보기"용)
-let lastBuiltPrompt = null;
-
 function buildPrompt(instruction, mode, genre, tone, outputLang, person, person3rdName, lengthMode, tense, userMessage, bgMessageCount = 8) {
     // 대필 요청은 항상 독립 요청으로 보내므로 필요한 캐릭터 설명과 최근 대화를 직접 주입한다.
     const ctx    = getCtx();
@@ -406,62 +403,8 @@ function buildPrompt(instruction, mode, genre, tone, outputLang, person, person3
     console.groupCollapsed(`[한마디] 📋 대필 전용 프롬프트 (${p.length}자)`);
     console.log(p);
     console.groupEnd();
-    lastBuiltPrompt = { text: p, time: new Date() };
 
     return p;
-}
-
-function showPromptViewer(openEvent) {
-    openEvent?.preventDefault?.();
-    openEvent?.stopPropagation?.();
-    rm("dp-prompt-viewer");
-    const el = document.createElement("div");
-    el.id = "dp-prompt-viewer";
-    el.className = "dp-pv-overlay";
-    const info = lastBuiltPrompt
-        ? `${lastBuiltPrompt.time.toLocaleTimeString()} 생성 · ${lastBuiltPrompt.text.length}자 · 대필 전용 요청`
-        : "";
-    const body = lastBuiltPrompt
-        ? lastBuiltPrompt.text
-        : "아직 생성된 프롬프트가 없습니다.\n대필을 한 번 실행하면 여기서 주입된 프롬프트 전문을 확인하실 수 있습니다.";
-    el.innerHTML = `
-    <div class="dp-pv-modal">
-        <div class="dp-pv-header">
-            <span class="dp-pv-title">📋 주입 프롬프트 로그</span>
-            <button class="dp-pv-close" id="dp-pv-close">✕</button>
-        </div>
-        ${info ? `<div class="dp-pv-info">${info}</div>` : ""}
-        <textarea class="dp-pv-text" readonly>${escHtml(body)}</textarea>
-        <div class="dp-pv-footer">
-            <button class="dp-pv-copy" id="dp-pv-copy"><i class="fa-solid fa-copy"></i> 복사</button>
-        </div>
-        <div class="dp-pv-note">※ 한마디는 항상 대필에 필요한 캐릭터 설명·페르소나·최근 메시지만 직접 전송합니다. 전체 채팅·로어북·시스템 프롬프트·프리셋 지침은 추가하지 않습니다.</div>
-    </div>`;
-    mount(el);
-    // ST의 확장 패널 바깥 클릭 감지기로 이벤트가 전달되면 확장 탭까지 닫힐 수 있으므로
-    // 프롬프트 뷰어 안에서 발생한 포인터 이벤트는 여기서 차단한다.
-    ["pointerdown", "mousedown", "touchstart"].forEach(type => {
-        el.addEventListener(type, e => e.stopPropagation());
-    });
-    el.querySelector("#dp-pv-close").addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        el.remove();
-    });
-    el.addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (e.target === el) el.remove();
-    });
-    el.querySelector("#dp-pv-copy").addEventListener("click", async () => {
-        try {
-            await navigator.clipboard.writeText(body);
-            el.querySelector("#dp-pv-copy").innerHTML = '<i class="fa-solid fa-check"></i> 복사됨';
-        } catch (e) { console.warn("복사 실패:", e); }
-    });
-}
-
-function escHtml(s) {
-    return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2172,10 +2115,6 @@ function buildPanelHtml() {
             </div>
 
             <div class="dp-row">
-                <button id="dp-panel-promptview" class="dp-btn dp-prompt-view-btn"><i class="fa-solid fa-file-lines"></i> 주입 프롬프트 보기</button>
-            </div>
-
-            <div class="dp-row">
                 <label class="dp-label">연결 프로필</label>
                 <div class="dp-genre-row">
                     <select id="dp-panel-profile" class="dp-select">
@@ -2291,9 +2230,6 @@ function injectPanel() {
         bgCountInput.addEventListener("change", saveBgCount);
         bgCountInput.addEventListener("blur", saveBgCount);
     }
-
-    // 주입 프롬프트 보기
-    document.getElementById("dp-panel-promptview")?.addEventListener("click", showPromptViewer);
 
     // 아이콘 커스터마이즈
     const s = getSettings();
